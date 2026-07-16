@@ -59,6 +59,11 @@ create table public.students (
   date_of_birth date,
   team_id uuid references public.teams(id) on delete set null,
   cohort_id uuid references public.cohorts(id) on delete set null,
+  accountability_score numeric(5,2) not null default 0 check (accountability_score >= 0 and accountability_score <= 10),
+  test_score numeric(5,2) not null default 0 check (test_score >= 0 and test_score <= 30),
+  exam_score numeric(5,2) not null default 0 check (exam_score >= 0 and exam_score <= 60),
+  assessment_total numeric(5,2) generated always as (accountability_score + test_score + exam_score) stored,
+  eligible_to_graduate boolean generated always as ((accountability_score + test_score + exam_score) >= 60) stored,
   graduated boolean not null default false,
   notes text,
   created_at timestamptz not null default now(),
@@ -201,7 +206,8 @@ select
   s.*,
   t.name as team_name,
   c.name as cohort_name,
-  c.status as cohort_status
+  c.status as cohort_status,
+  s.assessment_total >= 60 as passed_assessment
 from public.students s
 left join public.teams t on t.id = s.team_id
 left join public.cohorts c on c.id = s.cohort_id;

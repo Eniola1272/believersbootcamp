@@ -25,6 +25,9 @@ export type Student = {
   gender?: "Male" | "Female";
   teamId?: string;
   cohortId?: string;
+  accountabilityScore: number;
+  testScore: number;
+  examScore: number;
   graduated: boolean;
   notes?: string;
   createdAt: string;

@@ -9,6 +9,13 @@ import { InputField } from "@/components/InputField";
 import { Modal } from "@/components/Modal";
 import { SelectField } from "@/components/SelectField";
 import { TabBar } from "@/components/TabBar";
+import {
+  ASSESSMENT_WEIGHTS,
+  PASS_MARK,
+  clampScore,
+  getAssessmentTotal,
+  isEligibleToGraduate,
+} from "@/lib/assessment";
 import { cohorts, students as seededStudents, teams } from "@/lib/demo-data";
 import { fullName, initials } from "@/lib/format";
 import type { Student } from "@/lib/types";
@@ -22,6 +29,9 @@ type StudentForm = {
   gender: "" | "Male" | "Female";
   teamId: string;
   cohortId: string;
+  accountabilityScore: string;
+  testScore: string;
+  examScore: string;
   notes: string;
 };
 
@@ -34,6 +44,9 @@ const emptyForm: StudentForm = {
   gender: "",
   teamId: "",
   cohortId: "",
+  accountabilityScore: "0",
+  testScore: "0",
+  examScore: "0",
   notes: "",
 };
 
@@ -56,6 +69,10 @@ export default function StudentsPage() {
       return rows.filter((student) => student.graduated);
     }
 
+    if (tab === "eligible") {
+      return rows.filter((student) => !student.graduated && isEligibleToGraduate(student));
+    }
+
     return rows;
   }, [rows, tab]);
 
@@ -76,6 +93,9 @@ export default function StudentsPage() {
       gender: student.gender ?? "",
       teamId: student.teamId ?? "",
       cohortId: student.cohortId ?? "",
+      accountabilityScore: String(student.accountabilityScore ?? 0),
+      testScore: String(student.testScore ?? 0),
+      examScore: String(student.examScore ?? 0),
       notes: student.notes ?? "",
     });
     setModalOpen(true);
@@ -83,6 +103,12 @@ export default function StudentsPage() {
 
   const saveStudent = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    const accountabilityScore = clampScore(
+      Number(form.accountabilityScore),
+      ASSESSMENT_WEIGHTS.accountability,
+    );
+    const testScore = clampScore(Number(form.testScore), ASSESSMENT_WEIGHTS.test);
+    const examScore = clampScore(Number(form.examScore), ASSESSMENT_WEIGHTS.exam);
 
     if (editing) {
       setRows((current) =>
@@ -98,6 +124,12 @@ export default function StudentsPage() {
                 gender: form.gender || undefined,
                 teamId: form.teamId || undefined,
                 cohortId: form.cohortId || undefined,
+                accountabilityScore,
+                testScore,
+                examScore,
+                graduated:
+                  student.graduated &&
+                  isEligibleToGraduate({ accountabilityScore, testScore, examScore }),
                 notes: form.notes,
               }
             : student,
@@ -117,6 +149,9 @@ export default function StudentsPage() {
           gender: form.gender || undefined,
           teamId: form.teamId || undefined,
           cohortId: form.cohortId || undefined,
+          accountabilityScore,
+          testScore,
+          examScore,
           graduated: false,
           notes: form.notes,
           createdAt: new Date().toISOString(),
@@ -129,7 +164,21 @@ export default function StudentsPage() {
   };
 
   const exportCsv = () => {
-    const header = ["Admission No", "First Name", "Last Name", "Phone", "Email", "Cohort", "Team", "Graduated"];
+    const header = [
+      "Admission No",
+      "First Name",
+      "Last Name",
+      "Phone",
+      "Email",
+      "Cohort",
+      "Team",
+      "Accountability /10",
+      "Test /30",
+      "Exam /60",
+      "Total /100",
+      "Eligible",
+      "Graduated",
+    ];
     const body = rows.map((student) => [
       student.admissionNumber,
       student.firstName,
@@ -138,6 +187,11 @@ export default function StudentsPage() {
       student.email ?? "",
       cohortName(student.cohortId),
       teamName(student.teamId),
+      student.accountabilityScore,
+      student.testScore,
+      student.examScore,
+      getAssessmentTotal(student),
+      isEligibleToGraduate(student) ? "Yes" : "No",
       student.graduated ? "Yes" : "No",
     ]);
     const csv = [header, ...body]
@@ -196,20 +250,39 @@ export default function StudentsPage() {
       searchText: (student) => teamName(student.teamId),
     },
     {
+      key: "assessment",
+      header: "Assessment",
+      render: (student) => {
+        const total = getAssessmentTotal(student);
+        const eligible = isEligibleToGraduate(student);
+
+        return (
+          <span>
+            <span className="block font-semibold text-gray-950">{total}/100</span>
+            <span className={`block text-xs font-bold ${eligible ? "text-emerald-600" : "text-red-600"}`}>
+              {eligible ? "Pass mark met" : `${PASS_MARK - total} pts short`}
+            </span>
+          </span>
+        );
+      },
+      searchText: (student) => String(getAssessmentTotal(student)),
+    },
+    {
       key: "status",
-      header: "Status",
+      header: "Graduation",
       render: (student) => (
-        <span
-          className={`inline-flex h-7 items-center rounded-full px-3 text-xs font-bold ${
-            student.graduated ? "bg-emerald-50 text-emerald-700" : "bg-purple-50 text-[#7C3AED]"
-          }`}
-        >
-          {student.graduated ? "Graduated" : "Active"}
-        </span>
+        <GraduationBadge student={student} />
       ),
-      searchText: (student) => (student.graduated ? "Graduated" : "Active"),
+      searchText: (student) =>
+        student.graduated
+          ? "Graduated"
+          : isEligibleToGraduate(student)
+            ? "Eligible"
+            : "Not Eligible",
     },
   ];
+
+  const eligibleCount = rows.filter((student) => !student.graduated && isEligibleToGraduate(student)).length;
 
   return (
     <div className="space-y-6">
@@ -217,7 +290,7 @@ export default function StudentsPage() {
         <div>
           <h1 className="text-3xl font-bold tracking-tight text-gray-950">Students</h1>
           <p className="mt-2 max-w-2xl text-sm leading-6 text-gray-500">
-            Add students, keep contact and team assignments tidy, and graduate completed bootcamp members.
+            Add students, track continuous assessment, and graduate only students who meet the {PASS_MARK}% pass mark.
           </p>
         </div>
         <div className="flex flex-wrap gap-3">
@@ -254,6 +327,7 @@ export default function StudentsPage() {
         tabs={[
           { value: "all", label: "All Students" },
           { value: "active", label: "Active" },
+          { value: "eligible", label: `Eligible (${eligibleCount})` },
           { value: "graduated", label: "Graduated" },
         ]}
       />
@@ -270,7 +344,9 @@ export default function StudentsPage() {
             onClick: (student) =>
               setRows((current) =>
                 current.map((item) =>
-                  item.id === student.id ? { ...item, graduated: !item.graduated } : item,
+                  item.id === student.id && (item.graduated || isEligibleToGraduate(item))
+                    ? { ...item, graduated: !item.graduated }
+                    : item,
                 ),
               ),
           },
@@ -358,6 +434,46 @@ export default function StudentsPage() {
             value={form.address}
             onChange={(event) => setForm({ ...form, address: event.target.value })}
           />
+          <div className="sm:col-span-2">
+            <div className="mb-3 rounded-2xl bg-[#F8F7FF] px-4 py-3">
+              <h3 className="text-sm font-bold text-gray-950">Continuous Assessment</h3>
+              <p className="mt-1 text-xs font-medium leading-5 text-gray-500">
+                Daily prayer and Bible study accountability is {ASSESSMENT_WEIGHTS.accountability}%, test is{" "}
+                {ASSESSMENT_WEIGHTS.test}%, exam is {ASSESSMENT_WEIGHTS.exam}%. Pass mark is {PASS_MARK}%.
+              </p>
+            </div>
+            <div className="grid gap-4 sm:grid-cols-3">
+              <InputField
+                label={`Accountability /${ASSESSMENT_WEIGHTS.accountability}`}
+                type="number"
+                min={0}
+                max={ASSESSMENT_WEIGHTS.accountability}
+                step="0.1"
+                value={form.accountabilityScore}
+                onChange={(event) =>
+                  setForm({ ...form, accountabilityScore: event.target.value })
+                }
+              />
+              <InputField
+                label={`Test /${ASSESSMENT_WEIGHTS.test}`}
+                type="number"
+                min={0}
+                max={ASSESSMENT_WEIGHTS.test}
+                step="0.1"
+                value={form.testScore}
+                onChange={(event) => setForm({ ...form, testScore: event.target.value })}
+              />
+              <InputField
+                label={`Exam /${ASSESSMENT_WEIGHTS.exam}`}
+                type="number"
+                min={0}
+                max={ASSESSMENT_WEIGHTS.exam}
+                step="0.1"
+                value={form.examScore}
+                onChange={(event) => setForm({ ...form, examScore: event.target.value })}
+              />
+            </div>
+          </div>
           <label className="block sm:col-span-2">
             <span className="mb-2 block text-sm font-medium text-gray-700">Notes</span>
             <textarea
@@ -380,8 +496,16 @@ export default function StudentsPage() {
               ["Email", viewing.email || "Not set"],
               ["Cohort", cohortName(viewing.cohortId)],
               ["Team", teamName(viewing.teamId)],
+              ["Accountability", `${viewing.accountabilityScore}/${ASSESSMENT_WEIGHTS.accountability}`],
+              ["Test", `${viewing.testScore}/${ASSESSMENT_WEIGHTS.test}`],
+              ["Exam", `${viewing.examScore}/${ASSESSMENT_WEIGHTS.exam}`],
+              ["Assessment Total", `${getAssessmentTotal(viewing)}/100`],
+              [
+                "Eligibility",
+                isEligibleToGraduate(viewing) ? `Eligible to graduate` : `Below ${PASS_MARK}% pass mark`,
+              ],
               ["Address", viewing.address || "Not set"],
-              ["Status", viewing.graduated ? "Graduated" : "Active"],
+              ["Status", viewing.graduated ? "Graduated" : "Not graduated"],
             ].map(([label, value]) => (
               <div key={label} className="rounded-xl bg-gray-50 p-4">
                 <dt className="text-xs font-bold uppercase tracking-wide text-gray-500">{label}</dt>
@@ -429,6 +553,30 @@ export default function StudentsPage() {
 
 function teamName(teamId?: string) {
   return teams.find((team) => team.id === teamId)?.name ?? "Unassigned";
+}
+
+function GraduationBadge({ student }: { student: Student }) {
+  if (student.graduated) {
+    return (
+      <span className="inline-flex h-7 items-center rounded-full bg-emerald-50 px-3 text-xs font-bold text-emerald-700">
+        Graduated
+      </span>
+    );
+  }
+
+  if (isEligibleToGraduate(student)) {
+    return (
+      <span className="inline-flex h-7 items-center rounded-full bg-purple-50 px-3 text-xs font-bold text-[#7C3AED]">
+        Eligible
+      </span>
+    );
+  }
+
+  return (
+    <span className="inline-flex h-7 items-center rounded-full bg-red-50 px-3 text-xs font-bold text-red-700">
+      Not Eligible
+    </span>
+  );
 }
 
 function cohortName(cohortId?: string) {

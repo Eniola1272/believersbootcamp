@@ -16,6 +16,7 @@ import {
   YAxis,
 } from "recharts";
 import { StatCard } from "@/components/StatCard";
+import { getAssessmentTotal, isEligibleToGraduate } from "@/lib/assessment";
 import { demoData } from "@/lib/demo-data";
 import { formatDate, fullName } from "@/lib/format";
 
@@ -37,6 +38,13 @@ const chartData = Array.from({ length: 5 }, (_, index) => {
 export default function DashboardPage() {
   const activeCohorts = demoData.cohorts.filter((cohort) => cohort.status === "active").length;
   const graduated = demoData.students.filter((student) => student.graduated).length;
+  const eligible = demoData.students.filter((student) => isEligibleToGraduate(student)).length;
+  const assessmentAverage = demoData.students.length
+    ? Math.round(
+        demoData.students.reduce((total, student) => total + getAssessmentTotal(student), 0) /
+          demoData.students.length,
+      )
+    : 0;
   const presentCount = demoData.attendanceRecords.filter((record) => record.present).length;
   const attendanceAverage = demoData.attendanceRecords.length
     ? Math.round((presentCount / demoData.attendanceRecords.length) * 100)
@@ -83,9 +91,9 @@ export default function DashboardPage() {
           icon={<CalendarCheck className="h-5 w-5" />}
         />
         <StatCard
-          label="Graduated"
-          value={graduated}
-          subLabel="Completed bootcamp"
+          label="Eligible / Graduated"
+          value={`${eligible} / ${graduated}`}
+          subLabel={`Avg. score ${assessmentAverage}%`}
           icon={<TrendingUp className="h-5 w-5" />}
         />
       </section>
